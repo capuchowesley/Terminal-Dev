@@ -1,0 +1,65 @@
+plugins {
+    id "com.android.application"
+}
+
+// Assinatura de release por variáveis de ambiente (segredos do GitHub)
+// ou keystore.properties fora do projeto. Nenhuma senha no fonte.
+def keystoreProps = new Properties()
+def propsFile = file("../../terminal-dev-private/keystore.properties")
+if (propsFile.exists()) {
+    propsFile.withInputStream { keystoreProps.load(it) }
+}
+def ksFile = System.getenv("KEYSTORE_PATH") ?: keystoreProps.getProperty("storeFile")
+def ksPassword = System.getenv("KEYSTORE_PASSWORD") ?: keystoreProps.getProperty("storePassword")
+def ksAlias = System.getenv("KEY_ALIAS") ?: keystoreProps.getProperty("keyAlias")
+def ksKeyPassword = System.getenv("KEY_PASSWORD") ?: keystoreProps.getProperty("keyPassword")
+def hasSigning = ksFile && ksPassword && ksAlias && ksKeyPassword && file(ksFile).exists()
+android {
+    namespace "com.wpcapucho.terminaldev"
+    compileSdk 35
+    buildToolsVersion "35.0.0"
+
+    defaultConfig {
+        applicationId "com.wpcapucho.terminaldev"
+        minSdk 26
+        targetSdk 35
+        versionCode 1
+        versionName "1.0.0"
+    }
+
+    signingConfigs {
+        if (hasSigning) {
+            release {
+                storeFile file(ksFile)
+                storePassword ksPassword
+                keyAlias ksAlias
+                keyPassword ksKeyPassword
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            if (hasSigning) {
+                signingConfig signingConfigs.release
+            }
+        }
+        debug {
+            minifyEnabled false
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    lint {
+        abortOnError false
+        checkReleaseBuilds false
+    }
+}
+
+dependencies {
+}

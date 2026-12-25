@@ -1,0 +1,468 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
+<title>Terminal Dev</title>
+<style>
+  :root{--bg:#0b0f0c;--fg:#33ff66;--dim:#1d9e4b;--accent:#b6ffce;--warn:#ffd93d;--err:#ff5d5d}
+  *{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{height:100%;background:var(--bg);color:var(--fg);
+    font-family:ui-monospace,Menlo,Consolas,"Courier New",monospace}
+  body{display:flex;flex-direction:column}
+  #top{padding:10px 14px 6px;border-bottom:1px solid var(--dim);
+    display:flex;justify-content:space-between;align-items:center;gap:8px}
+  #top b{font-size:17px;letter-spacing:1px}
+  #top span{font-size:12px;color:var(--dim)}
+  #out{flex:1;overflow-y:auto;padding:12px 14px;font-size:14.5px;line-height:1.5;
+    white-space:pre-wrap;word-break:break-word}
+  #out .cmd{color:var(--accent);font-weight:bold}
+  #out .dim{color:var(--dim)}
+  #out .warn{color:var(--warn)}
+  #out .err{color:var(--err)}
+  #chips{display:flex;gap:7px;padding:8px 10px;overflow-x:auto;
+    border-top:1px solid var(--dim)}
+  #chips button{flex:0 0 auto;background:transparent;color:var(--fg);
+    border:1.5px solid var(--dim);border-radius:999px;padding:7px 14px;
+    font-family:inherit;font-size:13.5px}
+  #chips button:active{background:var(--dim);color:var(--bg)}
+  #line{display:flex;align-items:center;gap:8px;padding:10px 12px;
+    border-top:1px solid var(--dim)}
+  #prompt{color:var(--accent);font-weight:bold;font-size:15px}
+  #input{flex:1;background:transparent;border:none;outline:none;color:var(--fg);
+    font-family:inherit;font-size:16px;caret-color:var(--fg)}
+  #send{background:var(--dim);color:var(--bg);border:none;border-radius:10px;
+    padding:10px 18px;font-family:inherit;font-size:15px;font-weight:bold}
+</style>
+</head>
+<body>
+<div id="top"><b>TERMINAL DEV</b><span>ferramentas de programação</span></div>
+<div id="out"></div>
+<div id="chips"></div>
+<div id="line">
+  <span id="prompt">dev@phone:~$</span>
+  <input id="input" type="text" autocomplete="off" autocapitalize="none"
+         autocorrect="off" spellcheck="false" placeholder="digite help">
+  <button id="send">↵</button>
+</div>
+<script>
+(function(){
+'use strict';
+var out=document.getElementById('out'),input=document.getElementById('input');
+var history=[],histIdx=-1,busy=false;
+
+var THEMES={
+  verde:{bg:'#0b0f0c',fg:'#33ff66',dim:'#1d9e4b',accent:'#b6ffce'},
+  ambar:{bg:'#140d02',fg:'#ffb000',dim:'#a87400',accent:'#ffe1a0'},
+  azul:{bg:'#020a18',fg:'#4cc9f0',dim:'#2a7ba8',accent:'#caf0f8'},
+  rosa:{bg:'#160510',fg:'#ff70a6',dim:'#b34a76',accent:'#ffd6e7'},
+  branco:{bg:'#000000',fg:'#f1fa8c',dim:'#8a9455',accent:'#ffffff'},
+  roxo:{bg:'#0e0518',fg:'#c77dff',dim:'#7b4bb5',accent:'#ecd6ff'}
+};
+function applyTheme(name){
+  var t=THEMES[name];if(!t)return false;
+  var r=document.documentElement.style;
+  r.setProperty('--bg',t.bg);r.setProperty('--fg',t.fg);
+  r.setProperty('--dim',t.dim);r.setProperty('--accent',t.accent);
+  try{localStorage.setItem('td_theme',name);}catch(e){}
+  return true;
+}
+try{applyTheme(localStorage.getItem('td_theme')||'verde');}catch(e){}
+
+function print(text,cls){
+  var div=document.createElement('div');
+  if(cls)div.className=cls;
+  div.textContent=text;
+  out.appendChild(div);
+  out.scrollTop=out.scrollHeight;
+  return div;
+}
+
+var GUIDES={
+git:[
+'GUIA RÁPIDO — GIT',
+'  git init                     cria repositório na pasta',
+'  git clone <url>              baixa um repositório',
+'  git status                   o que mudou',
+'  git add .                    prepara tudo para o commit',
+'  git add <arquivo>            prepara um arquivo',
+'  git commit -m "mensagem"     registra as mudanças',
+'  git push                     envia para o servidor',
+'  git pull                     baixa e mistura mudanças',
+'  git branch                   lista branches',
+'  git checkout -b <nome>       cria e entra numa branch',
+'  git switch <nome>            troca de branch',
+'  git merge <nome>             mistura a branch na atual',
+'  git log --oneline            histórico resumido',
+'  git diff                     diferenças não preparadas',
+'  git stash / git stash pop    guarda e devolve mudanças',
+'  git restore <arquivo>        desfaz mudança local',
+'  git reset --soft HEAD~1      desfaz último commit, mantém arquivos',
+'  git remote -v                servidores configurados',
+'  git tag v1.0.0               marca uma versão',
+'  git push origin v1.0.0       envia a marca'
+].join('\n'),
+linux:[
+'GUIA RÁPIDO — LINUX',
+'  ls -la                       lista arquivos com detalhes',
+'  cd <pasta> / cd .. / cd ~    navega entre pastas',
+'  pwd                          pasta atual',
+'  mkdir <nome>                 cria pasta',
+'  cp -r <origem> <destino>     copia',
+'  mv <origem> <destino>        move/renomeia',
+'  rm -rf <nome>                apaga (cuidado!)',
+'  cat <arquivo>                mostra o conteúdo',
+'  less <arquivo>               lê paginando (q sai)',
+'  grep -rn "texto" .           procura texto nos arquivos',
+'  find . -name "*.js"          procura arquivos',
+'  chmod +x <arquivo>           torna executável',
+'  ps aux | grep <nome>         processos em execução',
+'  kill <pid>                   encerra processo',
+'  df -h / du -sh *             espaço em disco',
+'  free -h                      memória RAM',
+'  top / htop                   monitor de processos',
+'  tar -czf backup.tgz pasta/   compacta',
+'  tar -xzf backup.tgz          descompacta',
+'  ssh usuario@servidor         acessa servidor remoto',
+'  scp arquivo usuario@host:/   copia para o servidor',
+'  tail -f arquivo.log          acompanha log ao vivo',
+'  history                      comandos anteriores',
+'  !!                           repete o último comando'
+].join('\n'),
+docker:[
+'GUIA RÁPIDO — DOCKER',
+'  docker ps                    contêineres rodando',
+'  docker ps -a                 todos os contêineres',
+'  docker images                imagens baixadas',
+'  docker pull <imagem>         baixa imagem',
+'  docker run -d -p 8080:80 nginx   roda em segundo plano',
+'  docker run -it ubuntu bash   entra num contêiner',
+'  docker build -t meuapp .     constrói imagem do Dockerfile',
+'  docker logs -f <nome>        logs ao vivo',
+'  docker exec -it <nome> bash  entra no contêiner rodando',
+'  docker stop <nome>           para o contêiner',
+'  docker rm <nome>             remove contêiner',
+'  docker rmi <imagem>          remove imagem',
+'  docker volume ls             volumes de dados',
+'  docker network ls            redes',
+'  docker system prune          limpa o que não usa',
+'',
+'  docker compose up -d         sobe os serviços do compose',
+'  docker compose down          derruba os serviços',
+'  docker compose logs -f       logs dos serviços',
+'  docker compose ps            estado dos serviços',
+'',
+'Dockerfile mínimo:',
+'  FROM node:20-alpine',
+'  WORKDIR /app',
+'  COPY . .',
+'  RUN npm install',
+'  CMD ["node","index.js"]'
+].join('\n'),
+sql:[
+'GUIA RÁPIDO — SQL',
+'  SELECT * FROM usuarios;                 tudo da tabela',
+'  SELECT nome, email FROM usuarios',
+'    WHERE idade >= 18 ORDER BY nome;      filtro e ordem',
+'  SELECT * FROM pedidos LIMIT 10;         primeiras linhas',
+'  SELECT COUNT(*) FROM usuarios;          conta linhas',
+'  SELECT cidade, COUNT(*) FROM usuarios',
+'    GROUP BY cidade;                      agrupa e conta',
+'  SELECT u.nome, p.total FROM usuarios u',
+'    JOIN pedidos p ON p.usuario_id = u.id;  junta tabelas',
+'  INSERT INTO usuarios (nome, email)',
+'    VALUES (\'Ana\', \'ana@email.com\');     insere',
+'  UPDATE usuarios SET nome = \'Ana Maria\'',
+'    WHERE id = 1;                         atualiza (sempre WHERE!)',
+'  DELETE FROM usuarios WHERE id = 1;      apaga (sempre WHERE!)',
+'  CREATE TABLE produtos (',
+'    id INTEGER PRIMARY KEY,',
+'    nome TEXT NOT NULL,',
+'    preco REAL DEFAULT 0',
+'  );',
+'  ALTER TABLE produtos ADD COLUMN estoque INTEGER;',
+'  DROP TABLE produtos;                    apaga a tabela',
+'  CREATE INDEX idx_nome ON usuarios(nome);',
+'  SELECT * FROM usuarios',
+'    WHERE nome LIKE \'%ana%\';             busca parcial',
+'  BEGIN; ... COMMIT;                      transação',
+'  BEGIN; ... ROLLBACK;                    desfaz a transação'
+].join('\n')
+};
+
+var HELP=[
+'COMANDOS DO TERMINAL DEV',
+'',
+'  json <texto>          formata e valida JSON',
+'  json min <texto>      minifica JSON',
+'  jwt <token>           decodifica JWT (cabeçalho e dados)',
+'  regex /padrao/ <txt>  testa expressão regular',
+'  base64 <texto>        codifica em Base64',
+'  base64 -d <texto>     decodifica Base64',
+'  hash <texto>          SHA-256 (e SHA-1) do texto',
+'  uuid                  gera um UUID novo',
+'  senha [tam]           gera senha forte',
+'  data                  agora: data, epoch e ISO',
+'  data <epoch>          converte timestamp para data',
+'  data <aaaa-mm-dd>     converte data para timestamp',
+'  curl <url>            GET e mostra status e resposta',
+'  curl -X POST <url> {json}   POST com JSON',
+'  curl -H "Chave: valor" <url>  com cabeçalho',
+'  guia git|linux|docker|sql   guias rápidos offline',
+'  theme <nome>          verde, ambar, azul, rosa, branco, roxo',
+'  clear                 limpa a tela',
+'  about                 sobre o aplicativo',
+'',
+'Dica: toque nos botões abaixo para ver exemplos.'
+].join('\n');
+
+function cmdJson(arg){
+  var min=false;
+  if(arg.indexOf('min ')===0){min=true;arg=arg.slice(4);}
+  if(!arg){print('uso: json {"nome":"Ana","idade":30}','warn');return;}
+  try{
+    var obj=JSON.parse(arg);
+    print(min?JSON.stringify(obj):JSON.stringify(obj,null,2));
+    print('JSON válido ✓','dim');
+  }catch(e){print('JSON inválido: '+e.message,'err');}
+}
+function b64urlDecode(s){
+  s=s.replace(/-/g,'+').replace(/_/g,'/');
+  while(s.length%4)s+='=';
+  var bin=atob(s),bytes=new Uint8Array(bin.length);
+  for(var i=0;i<bin.length;i++)bytes[i]=bin.charCodeAt(i);
+  return new TextDecoder().decode(bytes);
+}
+function cmdJwt(token){
+  if(!token){print('uso: jwt <token>','warn');return;}
+  var parts=token.trim().split('.');
+  if(parts.length!==3){print('token inválido: um JWT tem 3 partes separadas por ponto.','err');return;}
+  try{
+    print('cabeçalho:');
+    print(JSON.stringify(JSON.parse(b64urlDecode(parts[0])),null,2));
+    var payload=JSON.parse(b64urlDecode(parts[1]));
+    print('dados (payload):');
+    print(JSON.stringify(payload,null,2));
+    if(payload.exp){
+      var exp=new Date(payload.exp*1000);
+      print('expira em: '+exp.toLocaleString('pt-BR')+
+        (exp.getTime()<Date.now()?'  (EXPIRADO)':'  (válido)'),
+        exp.getTime()<Date.now()?'err':'warn');
+    }
+    if(payload.iat)
+      print('emitido em: '+new Date(payload.iat*1000).toLocaleString('pt-BR'));
+    print('assinatura: '+parts[2].slice(0,24)+'… (não verificada aqui)','dim');
+  }catch(e){print('não consegui decodificar: '+e.message,'err');}
+}
+function cmdRegex(arg){
+  var m=arg.match(/^\/(.+)\/([a-z]*)\s+([\s\S]+)$/);
+  if(!m){print('uso: regex /\\d+/ pedido 123 e 456','warn');return;}
+  try{
+    var flags=m[2].indexOf('g')>=0?m[2]:m[2]+'g';
+    var re=new RegExp(m[1],flags);
+    var matches=m[3].match(re);
+    if(!matches){print('nenhuma correspondência.','warn');return;}
+    print(matches.length+' correspondência(s):');
+    matches.forEach(function(x,i){print('  '+(i+1)+'. '+x);});
+  }catch(e){print('regex inválida: '+e.message,'err');}
+}
+function cmdBase64(arg){
+  var decode=false;
+  if(arg.indexOf('-d ')===0){decode=true;arg=arg.slice(3);}
+  if(!arg){print('uso: base64 <texto>   ou   base64 -d <texto>','warn');return;}
+  try{
+    if(decode){
+      var bin=atob(arg.trim()),bytes=new Uint8Array(bin.length);
+      for(var i=0;i<bin.length;i++)bytes[i]=bin.charCodeAt(i);
+      print(new TextDecoder().decode(bytes));
+    }else{
+      var enc=new TextEncoder().encode(arg),s='';
+      enc.forEach(function(b){s+=String.fromCharCode(b);});
+      print(btoa(s));
+    }
+  }catch(e){print('erro: '+e.message,'err');}
+}
+function hex(buf){
+  return Array.prototype.map.call(new Uint8Array(buf),function(b){
+    return ('0'+b.toString(16)).slice(-2);
+  }).join('');
+}
+function cmdHash(arg){
+  if(!arg){print('uso: hash <texto>','warn');return;}
+  var data=new TextEncoder().encode(arg);
+  busy=true;
+  Promise.all([
+    crypto.subtle.digest('SHA-256',data),
+    crypto.subtle.digest('SHA-1',data)
+  ]).then(function(r){
+    busy=false;
+    print('SHA-256: '+hex(r[0]));
+    print('SHA-1:   '+hex(r[1]));
+  }).catch(function(e){busy=false;print('erro: '+e.message,'err');});
+}
+function cmdUuid(){
+  if(crypto.randomUUID)print(crypto.randomUUID());
+  else{
+    var b=new Uint8Array(16);crypto.getRandomValues(b);
+    b[6]=(b[6]&15)|64;b[8]=(b[8]&63)|128;
+    var h=hex(b.buffer);
+    print(h.slice(0,8)+'-'+h.slice(8,12)+'-'+h.slice(12,16)+'-'+
+          h.slice(16,20)+'-'+h.slice(20));
+  }
+}
+function cmdSenha(arg){
+  var len=parseInt(arg,10)||20;
+  len=Math.max(8,Math.min(64,len));
+  var chars='ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789!@#$%&*?';
+  var b=new Uint8Array(len);crypto.getRandomValues(b);
+  var s='';b.forEach(function(x){s+=chars[x%chars.length];});
+  print(s);
+}
+function showDate(d,label){
+  print(label);
+  print('  local ....: '+d.toLocaleString('pt-BR'));
+  print('  ISO ......: '+d.toISOString());
+  print('  epoch (s) : '+Math.floor(d.getTime()/1000));
+  print('  epoch (ms): '+d.getTime());
+}
+function cmdData(arg){
+  if(!arg){showDate(new Date(),'agora:');return;}
+  if(/^\d+$/.test(arg)){
+    var n=parseInt(arg,10);
+    var d=new Date(arg.length>11?n:n*1000);
+    showDate(d,'timestamp '+arg+':');
+    return;
+  }
+  var d2=new Date(arg);
+  if(isNaN(d2.getTime())){
+    print('não entendi. ex.: data 1735689600  ou  data 2026-12-25 13:00','warn');
+    return;
+  }
+  showDate(d2,arg+':');
+}
+function cmdCurl(arg){
+  if(!arg){print('uso: curl <url>   ex.: curl https://api.github.com','warn');return;}
+  var method='GET',headers={},body=null,url=null;
+  var tokens=arg.match(/"[^"]*"|'[^']*'|\{[\s\S]*\}|\S+/g)||[];
+  for(var i=0;i<tokens.length;i++){
+    var t=tokens[i];
+    if(t==='-X'&&tokens[i+1]){method=tokens[++i].toUpperCase();}
+    else if(t==='-H'&&tokens[i+1]){
+      var h=tokens[++i].replace(/^"|"$/g,'');
+      var idx=h.indexOf(':');
+      if(idx>0)headers[h.slice(0,idx).trim()]=h.slice(idx+1).trim();
+    }
+    else if(t.charAt(0)==='{'){body=t;if(method==='GET')method='POST';}
+    else if(!url)url=t.replace(/^"|"$/g,'');
+  }
+  if(!url){print('informe a URL. ex.: curl https://api.github.com','warn');return;}
+  if(url.indexOf('http')!==0)url='https://'+url;
+  if(body&&!headers['Content-Type'])headers['Content-Type']='application/json';
+  print(method+' '+url+' …','dim');
+  busy=true;
+  var t0=performance.now();
+  fetch(url,{method:method,headers:headers,body:body})
+    .then(function(r){
+      var ms=Math.round(performance.now()-t0);
+      print('HTTP '+r.status+' '+r.statusText+'  ·  '+ms+' ms',
+        r.ok?'warn':'err');
+      var ct=r.headers.get('content-type')||'';
+      print('content-type: '+ct,'dim');
+      return r.text();
+    })
+    .then(function(text){
+      busy=false;
+      var shown=text;
+      try{shown=JSON.stringify(JSON.parse(text),null,2);}catch(e){}
+      if(shown.length>6000)shown=shown.slice(0,6000)+'\n… (resposta cortada)';
+      print(shown||'(resposta vazia)');
+    })
+    .catch(function(e){
+      busy=false;
+      print('falhou: '+(e&&e.message?e.message:e)+
+        ' (sem internet, ou o servidor bloqueia CORS)','err');
+    });
+}
+function cmdGuia(arg){
+  var name=(arg||'').toLowerCase();
+  if(GUIDES[name]){print(GUIDES[name]);return;}
+  print('guias offline: git, linux, docker, sql','warn');
+  print('ex.: guia git','dim');
+}
+
+function run(raw){
+  var line=raw.trim();
+  print('dev@phone:~$ '+line,'cmd');
+  if(!line)return;
+  history.unshift(line);histIdx=-1;
+  var sp=line.indexOf(' ');
+  var cmd=(sp<0?line:line.slice(0,sp)).toLowerCase();
+  var arg=sp<0?'':line.slice(sp+1).trim();
+  if(busy&&['clear','help'].indexOf(cmd)<0){
+    print('aguardando o comando anterior…','warn');return;
+  }
+  switch(cmd){
+    case 'help':case 'ajuda':case '?':print(HELP);break;
+    case 'json':cmdJson(arg);break;
+    case 'jwt':cmdJwt(arg);break;
+    case 'regex':cmdRegex(arg);break;
+    case 'base64':case 'b64':cmdBase64(arg);break;
+    case 'hash':case 'sha256':cmdHash(arg);break;
+    case 'uuid':cmdUuid();break;
+    case 'senha':case 'genpass':cmdSenha(arg);break;
+    case 'data':case 'date':case 'epoch':cmdData(arg);break;
+    case 'curl':cmdCurl(arg);break;
+    case 'guia':case 'guide':case 'cheat':cmdGuia(arg);break;
+    case 'theme':case 'tema':
+      if(applyTheme(arg.toLowerCase()))print('tema: '+arg.toLowerCase());
+      else print('temas: '+Object.keys(THEMES).join(', '),'warn');
+      break;
+    case 'clear':case 'limpar':out.innerHTML='';break;
+    case 'about':case 'sobre':
+      print('Terminal Dev v1.0.0');
+      print('Ferramentas de programação em estilo terminal: JSON, JWT,');
+      print('regex, Base64, hash, datas, guias offline e cliente de API.');
+      print('Sem anúncios, sem rastreadores. Internet só no comando curl.');
+      break;
+    default:
+      print('comando não encontrado: '+cmd+' — digite help','err');
+  }
+}
+
+var chips=['help','guia git','guia docker','curl https://api.github.com',
+  'json {"nome":"Ana","idade":30}','regex /\\d+/ pedido 123',
+  'base64 terminal','data','uuid','clear'];
+var chipsEl=document.getElementById('chips');
+chips.forEach(function(c){
+  var b=document.createElement('button');
+  b.textContent=c.length>26?c.slice(0,26)+'…':c;
+  b.addEventListener('click',function(){run(c);input.focus();});
+  chipsEl.appendChild(b);
+});
+document.getElementById('send').addEventListener('click',function(){
+  run(input.value);input.value='';input.focus();
+});
+input.addEventListener('keydown',function(e){
+  if(e.key==='Enter'){run(input.value);input.value='';}
+  else if(e.key==='ArrowUp'){
+    e.preventDefault();
+    if(histIdx<history.length-1){histIdx++;input.value=history[histIdx];}
+  }else if(e.key==='ArrowDown'){
+    e.preventDefault();
+    if(histIdx>0){histIdx--;input.value=history[histIdx];}
+    else{histIdx=-1;input.value='';}
+  }
+});
+document.body.addEventListener('click',function(e){
+  if(e.target.tagName!=='BUTTON')input.focus();
+});
+
+print('TERMINAL DEV v1.0.0 — ferramentas para quem programa');
+print('JSON · JWT · regex · Base64 · hash · datas · guias · curl','dim');
+print('Digite help ou toque num botão abaixo.','dim');
+print('');
+input.focus();
+})();
+</script>
+</body>
+</html>
